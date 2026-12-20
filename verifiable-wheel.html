@@ -184,6 +184,7 @@
 const $ = id => document.getElementById(id);
 const pid = () => 'p' + Math.random().toString(36).slice(2, 10);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dname = o => { const n = o && (o.winnerName || o.name); return (n && String(n).trim()) ? String(n) : '（仅头像）'; };
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200); }
 function download(content,name,mime){
   const blob = new Blob([content],{type:mime||'text/plain;charset=utf-8'});
@@ -259,13 +260,13 @@ function drawWheel(rotationDeg){
       }else{
         ctx.fillStyle='rgba(255,255,255,.9)'; ctx.fillRect(ax-ar,ay-ar,ar*2,ar*2);
         ctx.fillStyle='#39415a'; ctx.font=`bold ${Math.round(ar*0.9)}px sans-serif`;
-        ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(p.name.slice(0,1),ax,ay);
+        ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(p.name?p.name.slice(0,1):'?',ax,ay);
       }
       ctx.restore();
       ctx.beginPath(); ctx.arc(ax,ay,ar,0,Math.PI*2); ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.stroke();
     }
-    // 名字
-    if(showName){
+    // 名字（空名字不绘制文字，仅保留头像）
+    if(showName && p.name){
       ctx.save(); ctx.rotate(mid); ctx.translate(R*0.86,0); ctx.rotate(Math.PI/2);
       ctx.fillStyle='#fff'; ctx.font=`bold ${Math.max(13,Math.min(24,Math.round(520/N*0.55)))}px sans-serif`;
       ctx.textAlign='center'; ctx.textBaseline='middle';
@@ -286,7 +287,7 @@ function renderList(){
     <tr>
       <td class="mono">${i+1}</td>
       <td><div class="avatar-cell">${p.avatar?`<img src="${esc(p.avatar)}">`:'🙂'}</div></td>
-      <td><input class="name-input" value="${esc(p.name)}" data-id="${p.id}"></td>
+      <td><input class="name-input" value="${esc(p.name)}" data-id="${p.id}" placeholder="（仅头像，无名字）"></td>
       <td><button class="icon-btn" onclick="pickAvatar('${p.id}')">头像</button>
           <button class="icon-btn danger" onclick="removeP('${p.id}')">删</button></td>
     </tr>`).join('');
@@ -294,7 +295,7 @@ function renderList(){
   tb.querySelectorAll('.name-input').forEach(inp=>{
     inp.addEventListener('change',e=>{
       const p=participants.find(x=>x.id===e.target.dataset.id);
-      if(p){ p.name=e.target.value.trim()||'未命名'; renderList(); drawWheel(currentAngle); }
+      if(p){ p.name=e.target.value.trim(); renderList(); drawWheel(currentAngle); }
     });
   });
   drawWheel(currentAngle);
@@ -335,7 +336,7 @@ function spin(){
   const targetAngle=currentAngle+rotations*360+delta;
   const duration=4200+Math.floor(r2*1200);
 
-  $('randVal').textContent=`${r1.toFixed(8)}  →  索引 ${winner}（${participants[winner].name}）`;
+  $('randVal').textContent=`${r1.toFixed(8)}  →  索引 ${winner}（${dname(participants[winner])}）`;
   $('randSeed').textContent=seedHex;
 
   const rec={
@@ -353,7 +354,7 @@ function spin(){
 }
 function showResult(rec){
   $('modalAvatar').src=rec.winnerAvatar||'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="%23eef0f7"/><text x="50" y="68" font-size="46" text-anchor="middle" fill="%235b5bd6">🎉</text></svg>';
-  $('modalName').textContent=rec.winnerName;
+  $('modalName').textContent=dname(rec);
   $('modalDetail').textContent=`随机值 ${rec.randomValue.toFixed(8)} × ${rec.segmentCount} = 索引 ${rec.winnerIndex} | 种子 ${rec.seedHex}`;
   $('resultModal').classList.add('show');
 }
@@ -365,7 +366,7 @@ function renderHistory(){
     <tr>
       <td class="mono">${history.length-i}</td>
       <td class="mono">${new Date(h.time).toLocaleString('zh-CN')}</td>
-      <td><span class="winner-tag">${esc(h.winnerName)}</span></td>
+      <td><span class="winner-tag">${esc(dname(h))}</span></td>
       <td class="mono">${h.randomValue.toFixed(8)}</td>
       <td class="mono">${h.seedHex}</td>
       <td class="mono">${h.startAngle.toFixed(1)}° → ${h.targetAngle.toFixed(1)}°</td>
@@ -375,7 +376,7 @@ function renderHistory(){
 
 /* ========== 导入 ========== */
 async function importFiles(files){
-  let added=0;
+  let collected=[];
   for(const f of files){
     const ext=f.name.split('.').pop().toLowerCase();
     if(!['csv','json','txt'].includes(ext)) continue;
@@ -385,21 +386,25 @@ async function importFiles(files){
       try{
         const data=JSON.parse(text);
         const arr=Array.isArray(data)?data:(data.participants||data.list||[]);
-        items=arr.map(x=>typeof x==='string'?{name:x,avatar:''}:(x.name?{name:String(x.name),avatar:x.avatar||''}:null)).filter(Boolean);
+        items=arr.map(x=>typeof x==='string'?{name:x,avatar:''}:(x.name||x.avatar?{name:String(x.name||''),avatar:x.avatar||''}:null)).filter(Boolean);
       }catch(e){ toast('JSON 解析失败：'+f.name); continue; }
     }else if(ext==='csv'){
       const rows=parseCSV(text);
       let start=0;
-      if(rows[0] && /姓名|name|名字|昵称/i.test(rows[0][0])) start=1;
-      items=rows.slice(start).map(r=>({name:(r[0]||'').trim(),avatar:(r[1]||'').trim()})).filter(x=>x.name);
+      if(rows[0] && /姓名|name|名字/i.test(rows[0][0]) && /头像|avatar|图片/i.test(rows[0][1]||'')) start=1;
+      items=rows.slice(start).map(r=>({name:(r[0]||'').trim(),avatar:(r[1]||'').trim()})).filter(x=>x.name||x.avatar);
     }else{
       items=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(name=>({name,avatar:''}));
     }
-    items.forEach(it=>participants.push({id:pid(),name:it.name,avatar:it.avatar}));
-    added+=items.length;
+    collected=collected.concat(items);
   }
+  if(!collected.length){ toast('未识别到有效数据'); return; }
+  // 覆盖式导入：清空图库缓存与当前名单，替换为导入数据
+  Object.keys(imgCache).forEach(k=>delete imgCache[k]);
+  participants=collected.map(it=>({id:pid(),name:it.name,avatar:it.avatar}));
+  currentAngle=0;
   renderList();
-  toast(added?`成功导入 ${added} 人`:'未识别到有效数据');
+  toast(`已导入 ${participants.length} 人（覆盖原名单）`);
 }
 async function bulkAvatars(files){
   const imgs=[...files].filter(f=>f.type.startsWith('image/'));
@@ -456,8 +461,8 @@ function buildReplayHTML(data){
   L.push('let idx=0,playing=false,raf=null,timer=null,speed=1,C=[\'#FF6B6B\',\'#4ECDC4\',\'#FFD166\',\'#06D6A0\',\'#EF476F\',\'#118AB2\',\'#9B5DE5\',\'#F15BB5\',\'#00BBF9\',\'#FEE440\',\'#8AC926\',\'#FF9F1C\'];');
   L.push('const cv=document.getElementById("c"),x=cv.getContext("2d"),info=document.getElementById("info"),pg=document.getElementById("pg");');
   L.push('const imgs={};function img(src){if(!src)return null;if(!imgs[src]){const i=new Image();i.src=src;imgs[src]=i;}return imgs[src];}');
-  L.push('function draw(rot,list,hi){const w=cv.width,R=w/2-14;x.clearRect(0,0,w,w);const N=list.length;if(!N)return;x.save();x.translate(w/2,w/2);x.rotate((rot-90)*Math.PI/180);const seg=2*Math.PI/N;for(let i=0;i<N;i++){const a0=i*seg,a1=(i+1)*seg,mid=a0+seg/2;x.beginPath();x.moveTo(0,0);x.arc(0,0,R,a0,a1);x.closePath();x.fillStyle=C[i%C.length];x.fill();x.strokeStyle="rgba(255,255,255,.75)";x.lineWidth=2;x.stroke();const ar=Math.min(R*.17,Math.max(18,R*(360/N)/180*.42));const ax=Math.cos(mid)*R*.60,ay=Math.sin(mid)*R*.60;const im=img(list[i].avatar);x.save();x.beginPath();x.arc(ax,ay,ar,0,7);x.clip();if(im&&im.complete&&im.naturalWidth)x.drawImage(im,ax-ar,ay-ar,ar*2,ar*2);else{x.fillStyle="rgba(255,255,255,.9)";x.fillRect(ax-ar,ay-ar,ar*2,ar*2);x.fillStyle="#39415a";x.font="bold "+Math.round(ar*.9)+"px sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(list[i].name.slice(0,1),ax,ay);}x.restore();x.beginPath();x.arc(ax,ay,ar,0,7);x.strokeStyle="#fff";x.lineWidth=3;x.stroke();x.save();x.rotate(mid);x.translate(R*.86,0);x.rotate(Math.PI/2);x.fillStyle="#fff";x.font="bold "+Math.max(13,Math.min(24,Math.round(520/N*.55)))+"px sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(list[i].name.length>7?list[i].name.slice(0,7)+"…":list[i].name,0,0);x.restore();}x.restore();x.beginPath();x.arc(w/2,w/2,R,0,7);x.strokeStyle="#fff";x.lineWidth=10;x.stroke();}');
-  L.push('function showInfo(r){info.innerHTML=\'<div>第 <b>\'+(idx+1)+\'/\'+HISTORY.length+\'</b> 次抽奖 · \'+new Date(r.time).toLocaleString("zh-CN")+\'</div><div>中奖者：<span class="win">\'+r.winnerName+\'</span></div><div>随机值：<b>\'+r.randomValue.toFixed(8)+\'</b> × \'+r.segmentCount+\' = 索引 <b>\'+r.winnerIndex+\'</b></div><div>种子：<b>\'+r.seedHex+\'</b> ｜ 旋转 <b>\'+r.rotations+\'</b> 圈</div>\';}');
+  L.push('function draw(rot,list,hi){const w=cv.width,R=w/2-14;x.clearRect(0,0,w,w);const N=list.length;if(!N)return;x.save();x.translate(w/2,w/2);x.rotate((rot-90)*Math.PI/180);const seg=2*Math.PI/N;for(let i=0;i<N;i++){const a0=i*seg,a1=(i+1)*seg,mid=a0+seg/2;x.beginPath();x.moveTo(0,0);x.arc(0,0,R,a0,a1);x.closePath();x.fillStyle=C[i%C.length];x.fill();x.strokeStyle="rgba(255,255,255,.75)";x.lineWidth=2;x.stroke();const ar=Math.min(R*.17,Math.max(18,R*(360/N)/180*.42));const ax=Math.cos(mid)*R*.60,ay=Math.sin(mid)*R*.60;const im=img(list[i].avatar);x.save();x.beginPath();x.arc(ax,ay,ar,0,7);x.clip();if(im&&im.complete&&im.naturalWidth)x.drawImage(im,ax-ar,ay-ar,ar*2,ar*2);else{x.fillStyle="rgba(255,255,255,.9)";x.fillRect(ax-ar,ay-ar,ar*2,ar*2);x.fillStyle="#39415a";x.font="bold "+Math.round(ar*.9)+"px sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(list[i].name?list[i].name.slice(0,1):"?",ax,ay);}x.restore();x.beginPath();x.arc(ax,ay,ar,0,7);x.strokeStyle="#fff";x.lineWidth=3;x.stroke();if(list[i].name){x.save();x.rotate(mid);x.translate(R*.86,0);x.rotate(Math.PI/2);x.fillStyle="#fff";x.font="bold "+Math.max(13,Math.min(24,Math.round(520/N*.55)))+"px sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(list[i].name.length>7?list[i].name.slice(0,7)+"…":list[i].name,0,0);x.restore();}}x.restore();x.beginPath();x.arc(w/2,w/2,R,0,7);x.strokeStyle="#fff";x.lineWidth=10;x.stroke();}');
+  L.push('function showInfo(r){info.innerHTML=\'<div>第 <b>\'+(idx+1)+\'/\'+HISTORY.length+\'</b> 次抽奖 · \'+new Date(r.time).toLocaleString("zh-CN")+\'</div><div>中奖者：<span class="win">\'+(r.winnerName||"（仅头像）")+\'</span></div><div>随机值：<b>\'+r.randomValue.toFixed(8)+\'</b> × \'+r.segmentCount+\' = 索引 <b>\'+r.winnerIndex+\'</b></div><div>种子：<b>\'+r.seedHex+\'</b> ｜ 旋转 <b>\'+r.rotations+\'</b> 圈</div>\';}');
   L.push('function upd(){pg.textContent="进度 "+(idx+1)+" / "+HISTORY.length;document.getElementById("prev").disabled=idx<=0;document.getElementById("next").disabled=idx>=HISTORY.length-1;}');
   L.push('function playOne(){if(idx>=HISTORY.length){playing=false;document.getElementById("play").textContent="▶ 播放";return;}const r=HISTORY[idx];const dur=r.duration/speed;const t0=performance.now();function f(now){const p=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-p,4);draw(r.startAngle+(r.targetAngle-r.startAngle)*e,r.participantsSnapshot,-1);if(p<1)raf=requestAnimationFrame(f);else{draw(r.targetAngle,r.participantsSnapshot,r.winnerIndex);showInfo(r);idx++;upd();if(playing)timer=setTimeout(playOne,1000);else document.getElementById("play").textContent="▶ 播放";}}raf=requestAnimationFrame(f);}');
   L.push('document.getElementById("play").onclick=()=>{if(playing)return;playing=true;document.getElementById("play").textContent="播放中…";if(idx>=HISTORY.length)idx=0;playOne();};');

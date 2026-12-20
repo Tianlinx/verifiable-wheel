@@ -399,12 +399,14 @@ async function importFiles(files){
     collected=collected.concat(items);
   }
   if(!collected.length){ toast('未识别到有效数据'); return; }
-  // 覆盖式导入：清空图库缓存与当前名单，替换为导入数据
+  // 覆盖式导入：旧名单（含内置 8 个示例）整体替换，绝不残留
+  const oldCount=participants.length;
+  const wasDemo=oldCount===DEMO.length && participants.every((p,i)=>p.name===DEMO[i]);
   Object.keys(imgCache).forEach(k=>delete imgCache[k]);
   participants=collected.map(it=>({id:pid(),name:it.name,avatar:it.avatar}));
   currentAngle=0;
   renderList();
-  toast(`已导入 ${participants.length} 人（覆盖原名单）`);
+  toast(`已导入 ${participants.length} 人 · 原 ${oldCount} 人已替换${wasDemo?'（含内置示例）':''}`);
 }
 async function bulkAvatars(files){
   const imgs=[...files].filter(f=>f.type.startsWith('image/'));

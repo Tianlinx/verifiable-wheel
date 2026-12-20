@@ -75,7 +75,10 @@
   .modal-box .big-avatar{width:92px;height:92px;border-radius:50%;object-fit:cover;margin:0 auto 14px;display:block;border:4px solid #fff;box-shadow:0 6px 18px rgba(0,0,0,.18)}
   .modal-box h3{margin:0 0 8px;font-size:15px;color:var(--sub);font-weight:600}
   .modal-box .winner{font-size:34px;font-weight:900;color:var(--brand);margin-bottom:8px}
-  .modal-box .detail{font-size:12px;color:#9aa1b2;margin-bottom:20px;font-family:ui-monospace,Consolas,monospace}
+  .modal-box .detail{font-size:12px;color:#9aa1b2;margin-bottom:18px;font-family:ui-monospace,Consolas,monospace}
+  .kick-opt{display:flex;align-items:center;gap:9px;font-size:13px;color:#5c6478;background:#f8f9fd;border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-bottom:14px;cursor:pointer;text-align:left;line-height:1.5}
+  .kick-opt:hover{border-color:var(--brand)}
+  .kick-opt input{width:16px;height:16px;accent-color:var(--brand);cursor:pointer;flex:none}
   .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(20px);background:#252b3e;color:#fff;padding:11px 22px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:60}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .seg-toggle{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--sub);margin-top:12px}
@@ -174,6 +177,7 @@
     <h3>🎉 本轮中奖者</h3>
     <div class="winner" id="modalName"></div>
     <div class="detail" id="modalDetail"></div>
+    <label class="kick-opt"><input type="checkbox" id="kickChk"><span>将中奖者移出奖池<br><span style="color:#9aa1b2;font-size:12px">勾选后不再参与后续抽奖（可连续抽多个奖）</span></span></label>
     <button class="btn primary" id="modalClose" style="width:100%">继续</button>
   </div>
 </div>
@@ -342,7 +346,7 @@ function spin(){
   const rec={
     id:pid(), time:new Date().toISOString(),
     randomRaw:[buf[0],buf[1]], randomValue:r1, seedHex,
-    winnerIndex:winner, winnerName:participants[winner].name, winnerAvatar:participants[winner].avatar,
+    winnerIndex:winner, winnerId:participants[winner].id, winnerName:participants[winner].name, winnerAvatar:participants[winner].avatar,
     segmentCount:N, startAngle:currentAngle, targetAngle, rotations, duration,
     participantsSnapshot:participants.map(p=>({name:p.name,avatar:p.avatar}))
   };
@@ -352,11 +356,32 @@ function spin(){
     isSpinning=false; $('spinBtn').disabled=false;
   });
 }
+let modalWinnerId=null, modalWinnerName='';
 function showResult(rec){
   $('modalAvatar').src=rec.winnerAvatar||'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="%23eef0f7"/><text x="50" y="68" font-size="46" text-anchor="middle" fill="%235b5bd6">🎉</text></svg>';
   $('modalName').textContent=dname(rec);
   $('modalDetail').textContent=`随机值 ${rec.randomValue.toFixed(8)} × ${rec.segmentCount} = 索引 ${rec.winnerIndex} | 种子 ${rec.seedHex}`;
+  modalWinnerId=rec.winnerId||null;
+  modalWinnerName=dname(rec);
+  // 至少剩 2 人时才允许踢出，否则禁用提示
+  const kick=$('kickChk');
+  kick.disabled=participants.length<=2;
+  kick.parentElement.style.opacity=participants.length<=2?'0.55':'1';
   $('resultModal').classList.add('show');
+}
+function closeResult(){
+  const kick=modalWinnerId && $('kickChk').checked;
+  $('resultModal').classList.remove('show');
+  if(kick){
+    const before=participants.length;
+    participants=participants.filter(p=>p.id!==modalWinnerId);
+    delete imgCache[modalWinnerId];
+    if(participants.length<before){
+      renderList();
+      toast(`${modalWinnerName} 已移出奖池 · 剩余 ${participants.length} 人`);
+    }
+  }
+  modalWinnerId=null;
 }
 
 /* ========== 记录渲染 ========== */
@@ -508,8 +533,8 @@ $('exportLogBtn').onclick=exportLog;
 $('exportCsvBtn').onclick=exportCsv;
 $('exportReplayBtn').onclick=exportReplay;
 $('clearHistoryBtn').onclick=()=>{ if(history.length&&!confirm('确定清空全部抽奖记录？'))return; history=[]; renderHistory(); };
-$('modalClose').onclick=()=>$('resultModal').classList.remove('show');
-$('resultModal').onclick=e=>{ if(e.target===$('resultModal')) $('resultModal').classList.remove('show'); };
+$('modalClose').onclick=closeResult;
+$('resultModal').onclick=e=>{ if(e.target===$('resultModal')) closeResult(); };
 document.addEventListener('keydown',e=>{ if(e.key===' '&&e.target.tagName!=='INPUT'&&!$('resultModal').classList.contains('show')){e.preventDefault();spin();} });
 
 renderList();
